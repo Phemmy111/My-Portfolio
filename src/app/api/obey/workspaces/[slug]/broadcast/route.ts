@@ -115,7 +115,8 @@ export async function POST(
     let dispatchedCount = 0;
     const errors: string[] = [];
 
-    for (const recipient of uniqueRecipients) {
+    for (let i = 0; i < uniqueRecipients.length; i++) {
+      const recipient = uniqueRecipients[i];
       const personalizedMessage = template
         .replace(/\{name\}/gi, recipient.name)
         .replace(/\{business\}/gi, ws.name);
@@ -133,6 +134,10 @@ export async function POST(
         }
       } catch (err: any) {
         errors.push(`Error for +${recipient.phone}: ${err.message}`);
+      }
+
+      if (i < uniqueRecipients.length - 1) {
+        await new Promise((r) => setTimeout(r, 1500));
       }
     }
 
