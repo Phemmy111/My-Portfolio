@@ -841,6 +841,14 @@ export async function createWorkspaceTables() {
     `;
     await db`CREATE INDEX IF NOT EXISTS idx_workspaces_slug ON workspaces(slug)`;
     await db`CREATE INDEX IF NOT EXISTS idx_workspaces_owner_phone ON workspaces(owner_phone)`;
+    await db`ALTER TABLE workspaces ADD COLUMN IF NOT EXISTS auto_status_enabled BOOLEAN DEFAULT FALSE`;
+    await db`ALTER TABLE workspaces ADD COLUMN IF NOT EXISTS auto_status_interval INTEGER DEFAULT 24`;
+    await db`ALTER TABLE workspaces ADD COLUMN IF NOT EXISTS auto_lead_closer_enabled BOOLEAN DEFAULT FALSE`;
+    await db`ALTER TABLE workspaces ADD COLUMN IF NOT EXISTS auto_view_status BOOLEAN DEFAULT TRUE`;
+    await db`ALTER TABLE workspaces ADD COLUMN IF NOT EXISTS auto_comment_status BOOLEAN DEFAULT FALSE`;
+    await db`ALTER TABLE workspaces ADD COLUMN IF NOT EXISTS comment_tone TEXT DEFAULT 'friendly'`;
+    await db`ALTER TABLE workspaces ADD COLUMN IF NOT EXISTS comment_rate_limit TEXT DEFAULT 'plan_based'`;
+    await db`ALTER TABLE workspaces ADD COLUMN IF NOT EXISTS status_excluded_phones JSONB DEFAULT '[]'::jsonb`;
 
     await db`
       CREATE TABLE IF NOT EXISTS workspace_settings (
