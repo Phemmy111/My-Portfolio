@@ -2351,8 +2351,8 @@ export async function handleWhatsAppWebhook(req: NextRequest, forcedInstance?: s
 
         // 3. Auto-View Status (Mark as Read in WhatsApp strictly within this instance)
         if (msgObj.key?.id) {
-          await markWhatsAppMessageRead(instanceName, "status@broadcast", msgObj.key.id, readParticipant, phoneJid);
-          console.log(`[WA Status] Viewed status story ${msgObj.key.id} from ${posterPhone} (${instanceName})`);
+          const readRes = await markWhatsAppMessageRead(instanceName, "status@broadcast", msgObj.key.id, readParticipant, phoneJid);
+          console.log(`[WA Status] Viewed status story ${msgObj.key.id} from ${posterPhone} (${instanceName}) | readRes=${JSON.stringify(readRes)}`);
         }
 
         // 4. AI Status Commenting
