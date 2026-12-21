@@ -165,6 +165,13 @@ export async function PATCH(
       openai_api_keys,
     });
 
+    if (!updatedSettings) {
+      return NextResponse.json(
+        { error: "Failed to save workspace settings to database" },
+        { status: 500 }
+      );
+    }
+
     if (voice_id) {
       try {
         const pool = await getVapiProvidersPool();

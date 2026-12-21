@@ -860,6 +860,8 @@ export async function createWorkspaceTables() {
     await db`ALTER TABLE workspace_settings ADD COLUMN IF NOT EXISTS cloudflare_api_tokens TEXT`;
     await db`ALTER TABLE workspace_settings ADD COLUMN IF NOT EXISTS cloudflare_account_id TEXT`;
     await db`ALTER TABLE workspace_settings ADD COLUMN IF NOT EXISTS openai_api_keys TEXT`;
+    await db`ALTER TABLE workspace_settings ADD COLUMN IF NOT EXISTS voice_id TEXT DEFAULT 'nigerian_male'`;
+    await db`ALTER TABLE workspace_settings ADD COLUMN IF NOT EXISTS voice_personality TEXT DEFAULT 'professional'`;
 
     await db`
       CREATE TABLE IF NOT EXISTS workspace_rules (
