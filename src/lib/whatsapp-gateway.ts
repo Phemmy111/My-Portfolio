@@ -1042,12 +1042,18 @@ export async function sendWhatsAppStatusPost(params: {
       jidList = ownerJid ? [ownerJid, ...otherJids.slice(0, 44)] : otherJids.slice(0, 45);
     }
 
+    const isMainObeyInstance =
+      instance === "obey" ||
+      instance === "obey-femi" ||
+      instance === "obey-femi-adeleke";
+    const useAllContacts = !isMainObeyInstance;
+
     const payload: any = cleanMediaUrl
       ? {
           type: params.mediaType || "image",
           content: cleanMediaUrl,
           caption: cleanWhatsAppFormatting(params.text),
-          allContacts: true,
+          allContacts: useAllContacts,
           statusJidList: jidList,
         }
       : {
@@ -1056,45 +1062,34 @@ export async function sendWhatsAppStatusPost(params: {
           backgroundColor: params.backgroundColor || "#075E54",
           textColor: params.textColor || "#FFFFFF",
           font: typeof params.font === "number" && params.font >= 1 && params.font <= 5 ? params.font : 4,
-          allContacts: true,
+          allContacts: useAllContacts,
           statusJidList: jidList,
         };
 
-
-    // Execute with automatic retry for 502/503/504 (handling Render cold-starts gracefully)
+    // Execute once without retrying on timeouts/5xx so Render is never hit with duplicate heavy requests
     let lastError = "";
-    for (let attempt = 1; attempt <= 2; attempt++) {
-      try {
-        const statusRes = await fetch(`${evoUrl}/message/sendStatus/${encodeURIComponent(instance)}`, {
-          method: "POST",
-          headers: {
-            "Content-Type": "application/json",
-            apikey: evoKey,
-          },
-          body: JSON.stringify(payload),
-          signal: AbortSignal.timeout(90000),
-        });
+    try {
+      const statusRes = await fetch(`${evoUrl}/message/sendStatus/${encodeURIComponent(instance)}`, {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          apikey: evoKey,
+        },
+        body: JSON.stringify(payload),
+        signal: AbortSignal.timeout(90000),
+      });
 
-        if (statusRes.ok) {
-          const data = await statusRes.json();
-          const messageId = data?.key?.id || data?.id || (Array.isArray(data) && data[0]?.key?.id);
-          return { success: true, messageId };
-        }
-
-        const errText = await statusRes.text();
-        lastError = `Evolution status error (${statusRes.status}): ${errText}`;
-        console.warn(`[WhatsApp Status] sendStatus attempt ${attempt} failed (${statusRes.status}):`, errText);
-
-        // Do not retry on 502/503/504 when allContacts is true to prevent double-posting
-        // if Render's proxy times out while Evolution API finishes in the background.
-        break;
-      } catch (fetchErr: any) {
-        lastError = fetchErr.message;
-        if (attempt === 1) {
-          await new Promise((r) => setTimeout(r, 3000));
-          continue;
-        }
+      if (statusRes.ok) {
+        const data = await statusRes.json();
+        const messageId = data?.key?.id || data?.id || (Array.isArray(data) && data[0]?.key?.id);
+        return { success: true, messageId };
       }
+
+      const errText = await statusRes.text();
+      lastError = `Evolution status error (${statusRes.status}): ${errText}`;
+      console.warn(`[WhatsApp Status] sendStatus failed (${statusRes.status}):`, errText);
+    } catch (fetchErr: any) {
+      lastError = fetchErr.message;
     }
 
     return { success: false, error: lastError };
