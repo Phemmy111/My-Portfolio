@@ -2494,7 +2494,7 @@ Output ONLY the comment text.`,
                     remoteJid: "status@broadcast",
                     id: msgObj.key?.id,
                     fromMe: false,
-                    participant: `${posterPhone}@s.whatsapp.net`,
+                    participant: readParticipant || `${posterPhone}@s.whatsapp.net`,
                   },
                   message:
                     msgObj.message && Object.keys(msgObj.message).length > 0
