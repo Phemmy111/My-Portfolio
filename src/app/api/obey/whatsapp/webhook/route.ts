@@ -167,9 +167,16 @@ async function refreshPlatformBotNumbers(): Promise<Set<string>> {
   const newSet = new Set(["2349161488564", "2349074027451", "2349071965770"]);
   try {
     if (sql) {
-      const rows = await sql`
-        SELECT "ownerJid" FROM evolution."Instance" WHERE "ownerJid" IS NOT NULL
-      `;
+      let rows: any[] = [];
+      try {
+        rows = await sql`
+          SELECT "ownerJid" FROM "Instance" WHERE "ownerJid" IS NOT NULL
+        `;
+      } catch {
+        rows = await sql`
+          SELECT "ownerJid" FROM evolution."Instance" WHERE "ownerJid" IS NOT NULL
+        `;
+      }
       for (const r of rows) {
         if (r.ownerJid) {
           const clean = r.ownerJid.replace(/@s\.whatsapp\.net|@lid|@g\.us/g, "").replace(/\D/g, "");
@@ -922,10 +929,10 @@ async function processMessage(params: ProcessMessageParams) {
   let currentWs: any = null;
   if (!isMainObeyInstance) {
     currentWs = await dbGetWorkspaceByInstanceName(instanceName);
-    if (!currentWs && connectedOwner) {
+    if (!currentWs && !instanceName && connectedOwner) {
       currentWs = await dbGetWorkspaceByInstanceName(connectedOwner);
     }
-    if (!currentWs) {
+    if (!currentWs && instanceName) {
       currentWs = await dbGetWorkspaceBySlug(instanceName.replace(/^obey-/, ""));
     }
   }
@@ -2132,10 +2139,13 @@ export async function handleWhatsAppWebhook(req: NextRequest, forcedInstance?: s
     try {
       const destUrl = new URL(body.destination);
       destInstance = destUrl.searchParams.get("instance") || "";
+      if (!destInstance) {
+        const destMatch = destUrl.pathname.match(/\/api\/obey\/whatsapp\/webhook\/([^/?#]+)\/?$/i);
+        if (destMatch && destMatch[1] && !/^(messages-upsert|messages\.upsert|connection-update|status)$/i.test(destMatch[1])) {
+          destInstance = decodeURIComponent(destMatch[1]);
+        }
+      }
     } catch {}
-    if (!destInstance && body.destination.includes("obey-autolearn-spot")) {
-      destInstance = "obey-autolearn-spot";
-    }
   }
 
   // 3. Direct instance identifier from Evolution payload or msgObj
@@ -2158,49 +2168,70 @@ export async function handleWhatsAppWebhook(req: NextRequest, forcedInstance?: s
     ""
   ).replace(/@s\.whatsapp\.net|@lid|@g\.us/g, "").replace(/\D/g, "");
 
-  // 5. Path-based instance check
-  const pathInstance = req.nextUrl.pathname.includes("/obey-autolearn-spot")
-    ? "obey-autolearn-spot"
-    : "";
+  // 5. Path-based instance check (handles /api/obey/whatsapp/webhook/<instance>)
+  let pathInstance = "";
+  const pathMatch = req.nextUrl.pathname.match(/\/api\/obey\/whatsapp\/webhook\/([^/?#]+)\/?$/i);
+  if (pathMatch && pathMatch[1] && !/^(messages-upsert|messages\.upsert|connection-update|status)$/i.test(pathMatch[1])) {
+    pathInstance = decodeURIComponent(pathMatch[1]);
+  }
+
+  const isUuidLike = (val: string) => /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test((val || "").trim());
 
   let instanceName = forcedInstance || pathInstance || queryInstance || destInstance || bodyInstance || "";
 
-  // 6. Direct Database lookup by Evolution UUID
-  const detectedInstanceId = body?.instanceId || body?.data?.instanceId || msgObj?.instanceId || "";
-  if (detectedInstanceId && sql) {
+  // 6. Direct Database lookup by Evolution UUID (only when instanceName is missing, generic, or a UUID)
+  // Checks public."Instance" first (active schema) and falls back to evolution."Instance".
+  // Never overwrites an explicit instance name passed via the webhook route URL.
+  const detectedInstanceId = body?.instanceId || body?.data?.instanceId || msgObj?.instanceId || (isUuidLike(instanceName) ? instanceName : "");
+  if (detectedInstanceId && sql && (!instanceName || instanceName === "default" || isUuidLike(instanceName))) {
     try {
-      const evoInst = await sql`
-        SELECT name FROM evolution."Instance" WHERE id = ${detectedInstanceId} LIMIT 1
-      `;
+      let evoInst: any[] = [];
+      try {
+        evoInst = await sql`
+          SELECT name FROM "Instance" WHERE id = ${detectedInstanceId} LIMIT 1
+        `;
+      } catch {
+        evoInst = await sql`
+          SELECT name FROM evolution."Instance" WHERE id = ${detectedInstanceId} LIMIT 1
+        `;
+      }
       if (evoInst && evoInst.length > 0 && evoInst[0].name) {
         instanceName = evoInst[0].name;
       }
     } catch {}
   }
 
-  // Bulletproof mapping: If connected bot number is 09074027451 or instance hints match AutoLearn Spot
+  // 7. Legacy UUID fallback ONLY (never hijack an explicit instance name by phone number!)
+  // Different WhatsApp SIMs/numbers can be paired or swapped between Obey AI and Obey Business
+  // workspaces at any time; routing MUST follow the Evolution instance name, never a hardcoded phone.
   if (
-    detectedInstanceId === "38da4e73-256d-4f8e-b7bd-de6db3b51e5e" ||
-    detectedInstanceId === "6acca55e-e17a-4116-af24-585cd0d5161b" ||
-    connectedOwner.endsWith("9074027451") ||
-    instanceName.toLowerCase().includes("autolearn") ||
+    !instanceName ||
     instanceName === "38da4e73-256d-4f8e-b7bd-de6db3b51e5e" ||
     instanceName === "6acca55e-e17a-4116-af24-585cd0d5161b"
   ) {
-    instanceName = "obey-autolearn-spot";
+    if (
+      detectedInstanceId === "38da4e73-256d-4f8e-b7bd-de6db3b51e5e" ||
+      detectedInstanceId === "6acca55e-e17a-4116-af24-585cd0d5161b" ||
+      instanceName === "38da4e73-256d-4f8e-b7bd-de6db3b51e5e" ||
+      instanceName === "6acca55e-e17a-4116-af24-585cd0d5161b"
+    ) {
+      instanceName = "obey-autolearn-spot";
+    } else if (
+      detectedInstanceId === "abb4b615-052e-4c3d-9287-251bd3d22dd4" ||
+      detectedInstanceId === "f3fd36fd-b59c-462d-863d-01eaf4c8c190" ||
+      detectedInstanceId === "74f619e3-3793-4aa1-8208-32dda0e38a8f"
+    ) {
+      instanceName = "obey-femi-adeleke";
+    }
   } else if (
-    detectedInstanceId === "abb4b615-052e-4c3d-9287-251bd3d22dd4" ||
-    detectedInstanceId === "f3fd36fd-b59c-462d-863d-01eaf4c8c190" ||
-    detectedInstanceId === "74f619e3-3793-4aa1-8208-32dda0e38a8f" ||
-    connectedOwner.endsWith("9161488564") ||
     instanceName === "f3fd36fd-b59c-462d-863d-01eaf4c8c190" ||
     instanceName === "74f619e3-3793-4aa1-8208-32dda0e38a8f" ||
-    instanceName === "obey"
+    instanceName === "abb4b615-052e-4c3d-9287-251bd3d22dd4"
   ) {
     instanceName = "obey-femi-adeleke";
   }
 
-  if (!instanceName || instanceName === "obey") {
+  if (!instanceName || instanceName === "obey" || instanceName === "default" || instanceName === "obey_default") {
     instanceName = "obey-femi-adeleke";
   }
 
@@ -2286,7 +2317,12 @@ export async function handleWhatsAppWebhook(req: NextRequest, forcedInstance?: s
 
         // 1. Identify workspace / instance
         let currentWs: any = null;
-        const isMainObeyInstance = !instanceName || instanceName === "obey" || instanceName === "default" || instanceName === "obey_default";
+        const isMainObeyInstance =
+          !instanceName ||
+          instanceName === "obey" ||
+          instanceName === "obey-femi-adeleke" ||
+          instanceName === "default" ||
+          instanceName === "obey_default";
         if (!isMainObeyInstance) {
           currentWs = await dbGetWorkspaceByInstanceName(instanceName);
           if (!currentWs) {
