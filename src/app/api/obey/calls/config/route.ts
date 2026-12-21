@@ -20,10 +20,19 @@ export async function GET() {
       process.env.VAPI_ASSISTANT_ID ||
       "";
 
+    const enabledProviders = pool
+      .filter((p) => p.enabled && p.publicKey?.trim() && p.assistantId?.trim())
+      .map((p) => ({
+        publicKey: p.publicKey!.trim(),
+        assistantId: p.assistantId!.trim(),
+        name: p.name || "Vapi Provider",
+      }));
+
     return NextResponse.json({
       publicKey,
       assistantId,
       providerName: activeProvider?.name || "Default Vapi Provider",
+      providers: enabledProviders,
     });
   } catch (err: any) {
     return NextResponse.json(

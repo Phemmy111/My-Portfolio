@@ -1294,82 +1294,98 @@ function CallInterface() {
         setCallDuration(0);
 
         const { default: Vapi } = await import("@vapi-ai/web");
-        const vapi = new Vapi(vapiConfig.publicKey);
-        vapiRef.current = vapi;
-
-        vapi.on("call-start", () => {
-          setCallStatus("active");
-          isCallActiveRef.current = true;
-          setIsListening(true);
-          if (timerRef.current) clearInterval(timerRef.current);
-          timerRef.current = setInterval(() => {
-            setCallDuration((prev) => prev + 1);
-          }, 1000);
-        });
-
-        vapi.on("speech-start", () => {
-          setIsSpeaking(true);
-          isSpeakingRef.current = true;
-          setIsListening(false);
-        });
-
-        vapi.on("speech-end", () => {
-          setIsSpeaking(false);
-          isSpeakingRef.current = false;
-          setIsListening(true);
-        });
-
-        vapi.on("volume-level", (volume: number) => {
-          setVolumeLevel(volume);
-        });
-
-        vapi.on("message", (msg: any) => {
-          if (msg.type === "transcript" && msg.transcript) {
-            const role: "user" | "assistant" = msg.role === "assistant" ? "assistant" : "user";
-            if (msg.transcriptType === "final") {
-              setTranscripts((prev) => {
-                const next: TranscriptMessage[] = [...prev, { role, text: String(msg.transcript) }];
-                transcriptsRef.current = next;
-                return next;
-              });
-            }
-          }
-        });
-
-        vapi.on("call-end", () => {
-          stopAllMedia();
-          setCallStatus("ended");
-        });
-
-        vapi.on("error", (error: any) => {
-          console.error("[Vapi WebRTC Error]", error);
-          setErrorMessage(error?.message || "Vapi call connection error");
-          stopAllMedia();
-          setCallStatus("error");
-        });
+        const providersToTry: Array<{ publicKey: string; assistantId: string; name?: string }> =
+          Array.isArray((vapiConfig as any).providers) && (vapiConfig as any).providers.length > 0
+            ? (vapiConfig as any).providers
+            : [{ publicKey: vapiConfig.publicKey, assistantId: vapiConfig.assistantId, name: "Default" }];
 
         const activeVoice = VAPI_VOICE_OPTIONS.find(v => v.id === (bizInfo?.voice_id || selectedVoice || "callum")) || VAPI_VOICE_OPTIONS[0];
 
-        await vapi.start(vapiConfig.assistantId, {
-          voice: {
-            provider: activeVoice.provider as any,
-            voiceId: activeVoice.voiceId,
-            model: (activeVoice.model as any) || "eleven_turbo_v2_5",
-          },
-          variableValues: {
-            userName: effectiveName || "Friend",
-            userPhone: effectivePhone || "",
-            bizSlug: bizInfo?.slug || rawBiz || "obey",
-          },
-          metadata: {
-            userName: effectiveName || "Friend",
-            userPhone: effectivePhone || "",
-            bizSlug: bizInfo?.slug || rawBiz || "obey",
-            source: "browser-call",
-          },
-        });
+        for (const provider of providersToTry) {
+          let connected = false;
+          try {
+            const vapi = new Vapi(provider.publicKey);
+            vapiRef.current = vapi;
 
-        return;
+            vapi.on("call-start", () => {
+              connected = true;
+              setCallStatus("active");
+              isCallActiveRef.current = true;
+              setIsListening(true);
+              if (timerRef.current) clearInterval(timerRef.current);
+              timerRef.current = setInterval(() => {
+                setCallDuration((prev) => prev + 1);
+              }, 1000);
+            });
+
+            vapi.on("speech-start", () => {
+              setIsSpeaking(true);
+              isSpeakingRef.current = true;
+              setIsListening(false);
+            });
+
+            vapi.on("speech-end", () => {
+              setIsSpeaking(false);
+              isSpeakingRef.current = false;
+              setIsListening(true);
+            });
+
+            vapi.on("volume-level", (volume: number) => {
+              setVolumeLevel(volume);
+            });
+
+            vapi.on("message", (msg: any) => {
+              if (msg.type === "transcript" && msg.transcript) {
+                const role: "user" | "assistant" = msg.role === "assistant" ? "assistant" : "user";
+                if (msg.transcriptType === "final") {
+                  setTranscripts((prev) => {
+                    const next: TranscriptMessage[] = [...prev, { role, text: String(msg.transcript) }];
+                    transcriptsRef.current = next;
+                    return next;
+                  });
+                }
+              }
+            });
+
+            vapi.on("call-end", () => {
+              stopAllMedia();
+              setCallStatus("ended");
+            });
+
+            vapi.on("error", (error: any) => {
+              console.warn(`[Vapi WebRTC Error - ${provider.name || "Provider"}]`, error);
+              if (connected) {
+                setErrorMessage(error?.message || "Vapi call connection error");
+                stopAllMedia();
+                setCallStatus("error");
+              }
+            });
+
+            await vapi.start(provider.assistantId, {
+              voice: {
+                provider: activeVoice.provider as any,
+                voiceId: activeVoice.voiceId,
+                model: (activeVoice.model as any) || "eleven_turbo_v2_5",
+              },
+              variableValues: {
+                userName: effectiveName || "Friend",
+                userPhone: effectivePhone || "",
+                bizSlug: bizInfo?.slug || rawBiz || "obey",
+              },
+              metadata: {
+                userName: effectiveName || "Friend",
+                userPhone: effectivePhone || "",
+                bizSlug: bizInfo?.slug || rawBiz || "obey",
+                source: "browser-call",
+              },
+            });
+
+            return;
+          } catch (providerErr: any) {
+            console.warn(`[Vapi Provider Failed - ${provider.name || "Provider"}] Trying next fallback...`, providerErr);
+            stopAllMedia();
+          }
+        }
       } catch (vapiErr: any) {
         console.warn("[Vapi Start Notice - Falling back to browser audio]", vapiErr);
         stopAllMedia();
