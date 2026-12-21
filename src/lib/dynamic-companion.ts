@@ -1023,8 +1023,12 @@ ${bookletSpec.slice(0, 3000)}`,
       /\b(?:draw|paint)\s+(?:me\s+)?[a-z]/i.test(userText.trim())
     );
 
+  const isVideoOrScriptPrompt =
+    /\b(?:google\s*flow|clip\s*\d+|duration:\s*\d+|story\s*period:|veo|sora|runway|kling|video\s*prompt|clip\s*prompt|sample\s*of\s*clip\s*prompt|prompt\s*to\s*be\s*like\s*this)\b/i.test(userText);
+
   if (
     requestsImageOrFlyer &&
+    !isVideoOrScriptPrompt &&
     decision.action !== "draft_whatsapp_message" &&
     decision.action !== "create_website_artifact" &&
     decision.action !== "modify_website_artifact"
