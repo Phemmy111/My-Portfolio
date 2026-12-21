@@ -1085,11 +1085,8 @@ export async function sendWhatsAppStatusPost(params: {
         lastError = `Evolution status error (${statusRes.status}): ${errText}`;
         console.warn(`[WhatsApp Status] sendStatus attempt ${attempt} failed (${statusRes.status}):`, errText);
 
-        // If 502 Bad Gateway / 503 / 504 (Render cold-start wake up), wait 3s and retry once
-        if (attempt === 1 && (statusRes.status === 502 || statusRes.status === 503 || statusRes.status === 504)) {
-          await new Promise((r) => setTimeout(r, 3000));
-          continue;
-        }
+        // Do not retry on 502/503/504 when allContacts is true to prevent double-posting
+        // if Render's proxy times out while Evolution API finishes in the background.
         break;
       } catch (fetchErr: any) {
         lastError = fetchErr.message;
