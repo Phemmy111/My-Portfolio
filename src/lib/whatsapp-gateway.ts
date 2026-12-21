@@ -947,7 +947,7 @@ export async function sendWhatsAppStatusPost(params: {
     // Build recipient statusJidList:
     let jidList = params.statusJidList ? [...params.statusJidList] : [];
 
-    // Fetch instance bot owner JID to ensure we exclude self from recipient list
+    // Fetch instance bot owner JID to ensure we include self in statusJidList so it appears under My Status
     let botOwnerNumber = "";
     try {
       if (sql) {
@@ -956,6 +956,20 @@ export async function sendWhatsAppStatusPost(params: {
         `;
         if (instRows && instRows[0]?.ownerJid) {
           botOwnerNumber = instRows[0].ownerJid.replace(/[^0-9]/g, "");
+        }
+      }
+      if (!botOwnerNumber) {
+        const instRes = await fetch(`${evoUrl}/instance/fetchInstances?instanceName=${encodeURIComponent(instance)}`, {
+          headers: { apikey: evoKey },
+          signal: AbortSignal.timeout(5000),
+        });
+        if (instRes.ok) {
+          const instData = await instRes.json();
+          const instObj = Array.isArray(instData) ? instData[0] : instData;
+          const rawOwner = instObj?.ownerJid || instObj?.instance?.owner || "";
+          if (rawOwner) {
+            botOwnerNumber = String(rawOwner).replace(/[^0-9]/g, "");
+          }
         }
       }
     } catch (e) {
