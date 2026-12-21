@@ -393,7 +393,7 @@ AVAILABLE TOOLS & ACTIONS:
 2. "draft_whatsapp_message": Use when the user asks you to message, text, or relay words to any phone number or person.
    - Look back across prior turns to recover recipient phone and message content if shared across multiple messages.
    - Parameters: "recipient_phone" (digits only, e.g. 234...), "message_content" (the core message or request).
-3. "generate_new_image": Use ONLY when the user is EXPLICITLY commanding you to create, draw, generate, design, paint, or visualize a brand new image, artwork, flyer, poster, banner, or logo FROM SCRATCH. The user must use a direct creation verb (e.g. "make", "create", "draw", "generate", "design", "paint"). DO NOT use this action if the user is discussing your image capabilities, asking how image generation works, wanting to upgrade/improve your image engine, or using the word "image" in any meta/conversational context.
+3. "generate_new_image": Use ONLY when the user is EXPLICITLY commanding you to create, draw, generate, design, paint, or visualize a brand new image, artwork, flyer, poster, banner, or logo FROM SCRATCH. The user must use a direct creation verb (e.g. "make", "create", "draw", "generate", "design", "paint"). DO NOT use this action if the user is discussing your image capabilities, asking how image generation works, wanting to upgrade/improve your image engine, using the word "image" in any meta/conversational context, or sharing a sample/example of a video prompt, clip prompt, scene description, script, or storyboard (e.g. "sample of clip prompt", "Scene 1", "Duration:", "Google Flow", "Veo", "Sora", "Runway")—for those, ALWAYS use "none".
    - Parameters: "image_prompt" (rich descriptive prompt).
 4. "modify_existing_image": Use when the user wants to adjust, modify, recolor, or change elements of their PREVIOUS artwork in context (e.g. changing color, weather, lighting, day/night).
    - Parameters: "image_modification" (specific edits to apply).
@@ -2313,8 +2313,8 @@ FRESH QUESTION FROM USER:
     : "";
 
   const companionUserPrompt = historyText
-    ? `${mcqBreakPrefix}Prior dialogue between you and the user:\n${historyText}\n\nUser: "${userText}"\n\nObey (concise, direct answer):`
-    : `${mcqBreakPrefix}User: "${userText}"\n\nObey (concise, direct answer):`;
+    ? `${mcqBreakPrefix}Prior dialogue between you and the user:\n${historyText}\n\nUser: "${userText}"\n\nObey (think deeply, match any sample/format the user gave, and deliver a sharp, creative, well-structured answer):`
+    : `${mcqBreakPrefix}User: "${userText}"\n\nObey (think deeply, match any sample/format the user gave, and deliver a sharp, creative, well-structured answer):`;
 
   try {
     const aiRes = await executeAICompletion({
@@ -2322,7 +2322,7 @@ FRESH QUESTION FROM USER:
       userPrompt: companionUserPrompt,
       mediaBase64,
       mimeType: mediaMimeType,
-      temperature: 0.3,
+      temperature: 0.65,
     });
 
     let finalReply = aiRes.text;
