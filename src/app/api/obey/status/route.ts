@@ -176,7 +176,7 @@ export async function POST(req: NextRequest) {
       if (unifiedEngagement !== undefined) {
         await setSetting("AUTO_VIEW_STATUS_ENABLED", String(unifiedEngagement));
         await setSetting("AUTO_COMMENT_STATUS_ENABLED", String(unifiedEngagement));
-        await setEvolutionInstanceSettings("obey", { readStatus: unifiedEngagement });
+        await setEvolutionInstanceSettings("obey-femi-adeleke", { readStatus: unifiedEngagement });
       }
       if (comment_tone) {
         await setSetting("COMMENT_TONE", String(comment_tone));
@@ -189,10 +189,10 @@ export async function POST(req: NextRequest) {
       try {
         await sql`
           UPDATE workspaces
-          SET auto_view_status = COALESCE(${unifiedEngagement}, auto_view_status),
-              auto_comment_status = COALESCE(${unifiedEngagement}, auto_comment_status),
-              comment_tone = COALESCE(${comment_tone}, comment_tone),
-              comment_rate_limit = COALESCE(${comment_rate_limit}, comment_rate_limit),
+          SET auto_view_status = COALESCE(${unifiedEngagement ?? null}, auto_view_status),
+              auto_comment_status = COALESCE(${unifiedEngagement ?? null}, auto_comment_status),
+              comment_tone = COALESCE(${comment_tone ?? null}, comment_tone),
+              comment_rate_limit = COALESCE(${comment_rate_limit ?? null}, comment_rate_limit),
               updated_at = NOW()
           WHERE id = 'ws_femi_default' OR LOWER(slug) IN ('femi', 'femi-adeleke')
         `;
@@ -216,13 +216,13 @@ export async function POST(req: NextRequest) {
       const auto_lead_closer_enabled = typeof body.auto_lead_closer_enabled === "boolean" ? body.auto_lead_closer_enabled : null;
       await sql`
         UPDATE workspaces
-        SET auto_status_enabled = COALESCE(${auto_status_enabled}, auto_status_enabled),
-            auto_status_interval = COALESCE(${auto_status_interval}, auto_status_interval),
+        SET auto_status_enabled = COALESCE(${auto_status_enabled ?? null}, auto_status_enabled),
+            auto_status_interval = COALESCE(${auto_status_interval ?? null}, auto_status_interval),
             auto_lead_closer_enabled = COALESCE(${auto_lead_closer_enabled}, auto_lead_closer_enabled),
-            auto_view_status = COALESCE(${unifiedEngagement}, auto_view_status),
-            auto_comment_status = COALESCE(${unifiedEngagement}, auto_comment_status),
-            comment_tone = COALESCE(${comment_tone}, comment_tone),
-            comment_rate_limit = COALESCE(${comment_rate_limit}, comment_rate_limit),
+            auto_view_status = COALESCE(${unifiedEngagement ?? null}, auto_view_status),
+            auto_comment_status = COALESCE(${unifiedEngagement ?? null}, auto_comment_status),
+            comment_tone = COALESCE(${comment_tone ?? null}, comment_tone),
+            comment_rate_limit = COALESCE(${comment_rate_limit ?? null}, comment_rate_limit),
             updated_at = NOW()
         WHERE id = ${ws.id}
       `;
