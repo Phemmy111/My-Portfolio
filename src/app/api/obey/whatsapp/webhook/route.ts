@@ -2242,8 +2242,19 @@ export async function handleWhatsAppWebhook(req: NextRequest, forcedInstance?: s
     }
   } catch {}
 
-  // Ignore messages the bot itself sent (outgoing echo)
-  if (msgObj.key?.fromMe) {
+  // Allow "Message Yourself / (You)" self-chat: fromMe=true where remoteJid matches the instance's own sender JID
+  const senderDigits = String(body?.sender || "").replace(/@.*$/, "").replace(/\D/g, "");
+  const remoteDigits = String(msgObj.key?.remoteJidAlt || msgObj.key?.remoteJid || "").replace(/@.*$/, "").replace(/\D/g, "");
+  const isSelfChat = Boolean(
+    msgObj.key?.fromMe &&
+    senderDigits &&
+    remoteDigits &&
+    senderDigits === remoteDigits &&
+    !String(msgObj.key?.id || "").startsWith("3EB0")
+  );
+
+  // Ignore messages the bot itself sent (outgoing echo), except user-typed "(You)" self-chat messages
+  if (msgObj.key?.fromMe && !isSelfChat) {
     return NextResponse.json({ ok: true });
   }
 
