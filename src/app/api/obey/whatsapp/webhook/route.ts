@@ -2242,16 +2242,19 @@ export async function handleWhatsAppWebhook(req: NextRequest, forcedInstance?: s
     }
   } catch {}
 
-  // Allow "Message Yourself / (You)" self-chat: fromMe=true where remoteJid matches the instance's own sender JID
+  // Allow "Message Yourself / (You)" self-chat: fromMe=true where remoteJid matches the instance's own sender JID (or known owner LID)
   const senderDigits = String(body?.sender || "").replace(/@.*$/, "").replace(/\D/g, "");
   const remoteDigits = String(msgObj.key?.remoteJidAlt || msgObj.key?.remoteJid || "").replace(/@.*$/, "").replace(/\D/g, "");
+  const isKnownSelfLid = remoteDigits === "164213964194040" || remoteDigits === "94270824419528";
   const isSelfChat = Boolean(
     msgObj.key?.fromMe &&
-    senderDigits &&
-    remoteDigits &&
-    senderDigits === remoteDigits &&
+    ((senderDigits && remoteDigits && senderDigits === remoteDigits) || isKnownSelfLid) &&
     !String(msgObj.key?.id || "").startsWith("3EB0")
   );
+
+  if (msgObj.key?.fromMe) {
+    console.log(`[WA SelfChat] fromMe=true isSelfChat=${isSelfChat} senderDigits=${senderDigits} remoteDigits=${remoteDigits} id=${msgObj.key?.id}`);
+  }
 
   // Ignore messages the bot itself sent (outgoing echo), except user-typed "(You)" self-chat messages
   if (msgObj.key?.fromMe && !isSelfChat) {
