@@ -1667,18 +1667,37 @@ Analyze this image thoroughly in relation to our ongoing conversation, extract a
         temperature: 0.3,
       });
 
-      const visionReply = aiRes.text.trim();
+      let visionReply = (aiRes.text || "").trim();
+      if (visionReply.length < 5) {
+        console.warn(`[WA] Truncated vision reply ("${visionReply}"), retrying once...`);
+        const retryRes = await executeAICompletionWithMedia({
+          systemPrompt: isOwner
+            ? "You are Obey, an autonomous AI executive companion, senior engineer, and automation architect for Femi Adeleke. You are equipped with computer vision. Analyze user screenshots, photos, n8n workflow canvases, node errors, receipts, and diagrams with high precision, human warmth, and actionable clarity, connecting them directly with your ongoing conversation context. If you spot an n8n error, diagnose the exact node and provide the immediate fix. Speak naturally and directly as Obey without rigid headers."
+            : "You are Obey, an autonomous AI companion and dedicated problem solver. You are equipped with computer vision. Analyze user screenshots, photos, error screens, receipts, diagrams, or questions with high precision, human warmth, empathy, and actionable clarity, connecting them directly with your ongoing conversation context. Speak naturally and directly as their supportive companion and problem solver without rigid headers.",
+          userPrompt: visionPrompt,
+          mediaBase64: visionMedia.base64,
+          mimeType: visionMedia.mimetype || "image/jpeg",
+          temperature: 0.4,
+        });
+        visionReply = (retryRes.text || "").trim();
+      }
+      if (visionReply.length < 5) {
+        visionReply = "I received your image, but my visual analysis response got cut off before finishing. Could you please resend it or add a short note on what you'd like me to check?";
+      }
       await reply(visionReply);
 
-      try {
-        await dbAddGuestMessage({
-          id: `guest-img-${Date.now()}`,
-          phone_number: replyTo,
-          sender_name: "Obey",
-          role: "assistant",
-          content: visionReply,
-        });
-      } catch {}
+      // reply() already persists to guest_chat_messages for non-owners; only mirror here for owner view
+      if (isOwner && isDefaultFemi) {
+        try {
+          await dbAddGuestMessage({
+            id: `guest-img-${Date.now()}`,
+            phone_number: replyTo,
+            sender_name: "Obey",
+            role: "assistant",
+            content: visionReply,
+          });
+        } catch {}
+      }
       return;
     } catch (err: any) {
       console.error("[WA] Vision processing error:", err);
@@ -1944,14 +1963,16 @@ How can I help you today?`;
           console.log(`[WA] Triggered Keyword Rule (${currentWs?.name}): "${rule.trigger_keywords.join(", ")}" -> ${rule.action}`);
           await reply(rule.response_text);
 
-          // Save assistant reply to guest DB
-          await dbAddGuestMessage({
-            id: `guest-asst-${Date.now()}`,
-            phone_number: replyTo,
-            sender_name: publicBotName,
-            role: "assistant",
-            content: rule.response_text,
-          });
+          // reply() already saves to guest_chat_messages for non-owners; only mirror here for owner view
+          if (isOwner && isDefaultFemi) {
+            await dbAddGuestMessage({
+              id: `guest-asst-${Date.now()}`,
+              phone_number: replyTo,
+              sender_name: publicBotName,
+              role: "assistant",
+              content: rule.response_text,
+            });
+          }
 
           // Auto-capture lead in Workspace CRM
           await dbUpsertWorkspaceLead({
@@ -2009,9 +2030,10 @@ How can I help you today?`;
     const rawReply = companionRes.reply;
     const finalReply = stripAudioStageDirections(rawReply);
 
+    let userAskedForVN = false;
     if (finalReply && finalReply.trim()) {
       const hasNegativeVN = /\b(?:no|not|don'?t|dont|never|stop|without)\s+(?:send\s+)?(?:a\s+)?(?:voice\s*note|vn|audio)\b/i.test(userText);
-      const userAskedForVN =
+      userAskedForVN =
         !hasNegativeVN && (
           Boolean(isVoiceNote) ||
           /\b(?:vn|vns|voice\s*note|voice\s*notes|audio\s*note|voice\s*memo)\b/i.test(userText) ||
@@ -2030,15 +2052,17 @@ How can I help you today?`;
       }
     }
 
-    // Save assistant reply to guest DB
-    await dbAddGuestMessage({
-      id: `guest-asst-${Date.now()}`,
-      phone_number: replyTo,
-      sender_name: publicBotName,
-      role: "assistant",
-      content: finalReply,
-      workspace_id: wsId,
-    });
+    // reply() already saves to guest_chat_messages for non-owners; only save here for voice notes or owner mirroring
+    if (userAskedForVN || (isOwner && isDefaultFemi)) {
+      await dbAddGuestMessage({
+        id: `guest-asst-${Date.now()}`,
+        phone_number: replyTo,
+        sender_name: publicBotName,
+        role: "assistant",
+        content: finalReply,
+        workspace_id: wsId,
+      });
+    }
 
     // Also dispatch to Google Sheets
     logToGoogleSheet({

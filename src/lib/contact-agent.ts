@@ -394,13 +394,19 @@ export async function handleOwnerContactOrBucketTurn(params: {
   // ("So, if I say you should message Ola, you won't?", "Can you message Ola?", "Will you message someone?")
   // -------------------------------------------------------------
   const isHypotheticalMessaging =
-    /\b(if i (?:say|tell|ask)|what if|can you (?:please )?(?:message|text)|will you (?:message|text)|would you (?:message|text)|could you (?:message|text))\b/i.test(
+    /\b(if i (?:say|tell|ask).*\b(?:message|text|dm|whatsapp)\b|what if.*\b(?:message|text|dm|whatsapp)\b|can you (?:please )?(?:message|text|dm)\b|will you (?:message|text|dm)\b|would you (?:message|text|dm)\b|could you (?:message|text|dm)\b)\b/i.test(
       lower
-    ) || (lower.endsWith("?") && !userText.includes(":"));
+    );
 
-  if (isHypotheticalMessaging && /\b(message|text)\b/i.test(lower)) {
+  // Exclude non-messaging uses of "text" like "change the text in a video", "extract text", "edit text", "read text"
+  const isNonMessagingTextQuery =
+    /\b(?:the|this|that|some|any)\s+text\b|\btext\s+(?:in|on|from|of|inside|overlay|color|font|size|box|file)\b|\b(?:change|edit|remove|extract|read|copy|translate|add|replace|generate|write)\s+(?:the\s+)?text\b/i.test(
+      lower
+    );
+
+  if (isHypotheticalMessaging && !isNonMessagingTextQuery && /\b(message|text|dm)\b/i.test(lower)) {
     // Extract candidate target name if present
-    const nameMatch = lower.match(/\b(?:message|text)\s+([a-zA-Z0-9_\-]+)/i);
+    const nameMatch = lower.match(/\b(?:message|text|dm)\s+([a-zA-Z0-9_\-]+)/i);
     const candidateName = nameMatch ? nameMatch[1].replace(/[?,.!]/g, "").trim() : "";
 
     let searchSnippet = "";
