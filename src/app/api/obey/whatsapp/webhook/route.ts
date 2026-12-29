@@ -19,6 +19,8 @@ import {
   dbGetWorkspaceBySlug,
   dbGetWorkspaceById,
   dbGetWorkspaceByInstanceName,
+  dbGetContactBypassList,
+  dbSetContactBypass,
   dbGetWorkspaceSettings,
   dbRecordStatusComment,
   dbHasRecentStatusComment,
@@ -1071,12 +1073,37 @@ async function processMessage(params: ProcessMessageParams) {
     if (isStatusQueryCommand) {
       const isBypassed = Boolean(currentWs?.bot_bypass);
       const wsName = currentWs?.name || "Obey";
+      const wsTargetId = currentWs?.id || (isDefaultFemi ? "ws_femi_default" : "default");
+      const pausedContacts = await dbGetContactBypassList(wsTargetId);
+      const pausedLine = pausedContacts.length > 0
+        ? `\n• *Paused Contacts (${pausedContacts.length}):* ${pausedContacts.slice(0, 10).join(", ")}${pausedContacts.length > 10 ? "…" : ""}`
+        : `\n• *Paused Contacts:* None`;
       const statusReply =
         `ℹ️ *Bot Operational Status for ${wsName}:*\n\n` +
-        `• *Bot Bypass:* ${isBypassed ? "🛑 ON (Bot is Paused / Silent)" : "⚡ OFF (Bot is Active 24/7)"}\n` +
-        `• *Controls:* Send */stop* to pause auto-replies, or */start* to resume.`;
+        `• *Bot Bypass:* ${isBypassed ? "🛑 ON (Bot is Paused / Silent)" : "⚡ OFF (Bot is Active 24/7)"}` +
+        pausedLine + `\n` +
+        `• *Controls:* Send */stop* or */start* for everyone, or */stop <phone>* / */start <phone>* for a specific contact.`;
       await reply(statusReply);
       return;
+    }
+
+    // Per-contact toggle: "/stop 2348012345678", "pause bot for 08012345678", "/start 2348012345678", "resume bot for 08012345678"
+    const perContactPause = trimmedCommand.match(/^(?:\/stop|\/pause|pause\s+bot\s+for|stop\s+bot\s+for)\s+(.+)$/i);
+    const perContactResume = trimmedCommand.match(/^(?:\/start|\/resume|start\s+bot\s+for|resume\s+bot\s+for)\s+(.+)$/i);
+    if (perContactPause || perContactResume) {
+      const isPausing = Boolean(perContactPause);
+      const targetPhone = (perContactPause ? perContactPause[1] : perContactResume![1]).replace(/\D/g, "");
+      if (targetPhone.length >= 7) {
+        const wsTargetId = currentWs?.id || (isDefaultFemi ? "ws_femi_default" : "default");
+        await dbSetContactBypass(wsTargetId, targetPhone, isPausing);
+        const normalized = targetPhone.startsWith("0") && targetPhone.length === 11 ? `234${targetPhone.slice(1)}` : targetPhone;
+        await reply(
+          isPausing
+            ? `🛑 *Obey paused for ${normalized}.*\nYou can chat with them directly; Obey will stay silent for this contact (and still learn from your replies).\n\nSend */start ${normalized}* anytime to turn Obey back on for them.`
+            : `⚡ *Obey resumed for ${normalized}.*\nAutonomous replies are now active for this contact again.`
+        );
+        return;
+      }
     }
   }
 
@@ -1168,6 +1195,21 @@ async function processMessage(params: ProcessMessageParams) {
   if (currentWs?.bot_bypass) {
     console.log(`[WA Bot Bypass] Auto-reply suppressed for ${replyTo} because Bot Bypass is ON for ${currentWs?.name}`);
     return;
+  }
+
+  // 1a-0. Per-contact Bot Bypass (pause/resume Obey for specific contacts right from WhatsApp)
+  if (!isOwner && replyTo) {
+    const wsTargetId = currentWs?.id || (isDefaultFemi ? "ws_femi_default" : "default");
+    const pausedContacts = await dbGetContactBypassList(wsTargetId);
+    const replyDigits = String(replyTo).replace(/\D/g, "");
+    const isContactPaused =
+      pausedContacts.length > 0 &&
+      replyDigits.length >= 7 &&
+      pausedContacts.some((p) => p === replyDigits || p.endsWith(replyDigits.slice(-10)) || replyDigits.endsWith(p.slice(-10)));
+    if (isContactPaused) {
+      console.log(`[WA Contact Bypass] Auto-reply suppressed for paused contact ${replyTo} on ${currentWs?.name || wsTargetId}`);
+      return;
+    }
   }
 
   // 1a-1. Strict Subscription & Trial Enforcement (Flagship 'femi-adeleke' is permanently active)
@@ -2280,8 +2322,49 @@ export async function handleWhatsAppWebhook(req: NextRequest, forcedInstance?: s
     console.log(`[WA SelfChat] fromMe=true isSelfChat=${isSelfChat} senderDigits=${senderDigits} remoteDigits=${remoteDigits} id=${msgObj.key?.id}`);
   }
 
-  // Ignore messages the bot itself sent (outgoing echo), except user-typed "(You)" self-chat messages
+  // Outgoing messages (fromMe=true, not self-chat): capture human owner DM replies so Obey learns when bypassed,
+  // while ignoring bot-sent echoes (id prefix "3EB0") and group/status broadcasts.
   if (msgObj.key?.fromMe && !isSelfChat) {
+    const msgId = String(msgObj.key?.id || "");
+    const rawTarget = String(msgObj.key?.remoteJidAlt || msgObj.key?.remoteJid || "");
+    const isDirectDm = rawTarget && !rawTarget.endsWith("@g.us") && !rawTarget.includes("status@broadcast") && !rawTarget.endsWith("@broadcast");
+    const isBotEcho = msgId.startsWith("3EB0");
+    const humanText = String(
+      msgObj.message?.conversation ||
+      msgObj.message?.extendedTextMessage?.text ||
+      msgObj.message?.imageMessage?.caption ||
+      msgObj.message?.videoMessage?.caption ||
+      ""
+    ).trim();
+
+    if (isDirectDm && !isBotEcho && humanText) {
+      const targetPhone = rawTarget.replace(/@.*$/, "").replace(/\D/g, "");
+      if (targetPhone && targetPhone.length >= 7) {
+        after(async () => {
+          try {
+            const ws = instanceName ? await dbGetWorkspaceByInstanceName(instanceName).catch(() => null) : null;
+            const wsIdForLog = ws?.id || "ws_femi_default";
+            const recent = await dbGetGuestMessages(targetPhone, 4, wsIdForLog).catch(() => []);
+            const isDuplicateOfRecentAssistant = recent.some(
+              (m: any) => m.role === "assistant" && String(m.content || "").trim() === humanText
+            );
+            if (!isDuplicateOfRecentAssistant) {
+              await dbAddGuestMessage({
+                id: `human-dm-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+                phone_number: targetPhone,
+                sender_name: "Human Owner",
+                role: "assistant",
+                content: humanText,
+                workspace_id: wsIdForLog,
+              });
+              console.log(`[WA Human Learn] Captured human owner DM reply to ${targetPhone} (${ws?.name || "default"})`);
+            }
+          } catch (learnErr) {
+            console.warn("[WA Human Learn] Failed to log human owner DM:", learnErr);
+          }
+        });
+      }
+    }
     return NextResponse.json({ ok: true });
   }
 

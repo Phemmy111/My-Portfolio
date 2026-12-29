@@ -2784,6 +2784,39 @@ export async function dbSetWorkspaceBotBypass(
   }
 }
 
+export async function dbGetContactBypassList(workspaceId: string): Promise<string[]> {
+  try {
+    const { getSetting } = await import("@/lib/settings");
+    const raw = await getSetting(`OBEY_CONTACT_BYPASS_${workspaceId}`);
+    if (!raw) return [];
+    const parsed = JSON.parse(raw);
+    return Array.isArray(parsed) ? parsed.map((p) => String(p).replace(/\D/g, "")).filter(Boolean) : [];
+  } catch {
+    return [];
+  }
+}
+
+export async function dbSetContactBypass(
+  workspaceId: string,
+  phone: string,
+  paused: boolean
+): Promise<string[]> {
+  const digits = String(phone || "").replace(/\D/g, "");
+  const current = await dbGetContactBypassList(workspaceId);
+  if (!digits) return current;
+  const normalized = digits.startsWith("0") && digits.length === 11 ? `234${digits.slice(1)}` : digits;
+  const next = paused
+    ? Array.from(new Set([...current, normalized]))
+    : current.filter((p) => p !== normalized && !p.endsWith(digits.slice(-10)));
+  try {
+    const { setSetting } = await import("@/lib/settings");
+    await setSetting(`OBEY_CONTACT_BYPASS_${workspaceId}`, JSON.stringify(next));
+  } catch (err) {
+    console.error("dbSetContactBypass error:", err);
+  }
+  return next;
+}
+
 export async function dbGetWorkspaceBotBypass(
   workspaceIdOrSlug: string
 ): Promise<boolean> {
