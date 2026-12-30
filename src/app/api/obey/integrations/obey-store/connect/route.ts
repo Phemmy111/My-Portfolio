@@ -131,7 +131,7 @@ export async function POST(req: NextRequest) {
     return NextResponse.json({
       workspaceSlug: workspace?.slug || cleanSlug,
       workspaceId: workspace?.id || `store_${cleanSlug}`,
-      chatWidgetUrl: controlRoomUrl,
+      chatWidgetUrl: null,
       controlRoomUrl,
       syncedProducts: products.length,
       syncedCategories: categories.length,
