@@ -28,12 +28,13 @@ export default function BackToStoreAdminButton() {
   return (
     <a
       href={storeAdminUrl}
-      className="fixed bottom-4 left-4 z-50 inline-flex items-center gap-2 px-3.5 py-2 rounded-full bg-neutral-900 text-white dark:bg-white dark:text-neutral-900 text-xs font-semibold shadow-lg border border-black/10 hover:opacity-90 transition-opacity"
+      className="fixed top-3 right-3 z-40 inline-flex items-center gap-1.5 px-2.5 py-1.5 sm:px-3.5 sm:py-2 rounded-full bg-neutral-900/95 text-white dark:bg-white/95 dark:text-neutral-900 text-[11px] sm:text-xs font-semibold shadow-md border border-black/10 hover:opacity-90 transition-opacity backdrop-blur-sm"
       title="Return to your Obey Store admin dashboard"
     >
       <ArrowLeft className="w-3.5 h-3.5" />
       <Store className="w-3.5 h-3.5" />
-      <span>Back to Store Admin</span>
+      <span className="hidden sm:inline">Back to Store Admin</span>
+      <span className="sm:hidden">Store Admin</span>
     </a>
   );
 }
