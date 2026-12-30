@@ -168,19 +168,25 @@ export async function POST(
     setEvolutionInstanceSettings(instanceName).catch(() => {});
 
     // 3. Fetch QR code (with one short retry while Evolution finishes booting the instance)
+    let qrData: any = null;
     if (!qrcode) {
-      const qrData = await getEvolutionInstanceQR(instanceName).catch(() => null);
+      qrData = await getEvolutionInstanceQR(instanceName).catch(() => null);
       qrcode = qrData?.base64 || qrData?.qrcode?.base64 || null;
       pairingCode = pairingCode || qrData?.pairingCode || null;
     }
     if (!qrcode) {
       await new Promise((resolve) => setTimeout(resolve, 1500));
-      const retryData = await getEvolutionInstanceQR(instanceName).catch(() => null);
-      qrcode = retryData?.base64 || retryData?.qrcode?.base64 || null;
-      pairingCode = pairingCode || retryData?.pairingCode || null;
+      qrData = await getEvolutionInstanceQR(instanceName).catch(() => null);
+      qrcode = qrData?.base64 || qrData?.qrcode?.base64 || null;
+      pairingCode = pairingCode || qrData?.pairingCode || null;
     }
 
     await dbUpdateWorkspaceWhatsAppStatus(ws.id, instanceName, "connecting");
+
+    const debugSummary =
+      !qrcode && !pairingCode
+        ? ` [instance=${instanceName} create=${JSON.stringify(createRes)?.slice(0, 120)} connect=${JSON.stringify(qrData)?.slice(0, 120)}]`
+        : "";
 
     return NextResponse.json({
       success: Boolean(qrcode || pairingCode),
@@ -189,7 +195,7 @@ export async function POST(
       pairingCode,
       error:
         !qrcode && !pairingCode
-          ? "WhatsApp gateway did not return a QR code yet. Please try again in a few seconds."
+          ? `WhatsApp gateway did not return a QR code yet.${debugSummary}`
           : undefined,
     });
   } catch (error: any) {
