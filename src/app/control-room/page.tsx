@@ -1830,11 +1830,16 @@ function ControlRoomContent() {
         body: JSON.stringify({ action: "qr" }),
       });
       const data = await res.json();
-      if (data.qrcode) setWaQrCode(data.qrcode);
+      if (data.qrcode) {
+        setWaQrCode(data.qrcode);
+      } else {
+        alert(data.error || "Could not generate WhatsApp QR code. The gateway may be waking up—please try again in a few seconds.");
+      }
       if (data.pairingCode) setWaPairingCode(data.pairingCode);
       setWaState("connecting");
-    } catch (e) {
+    } catch (e: any) {
       console.error("Init WhatsApp error:", e);
+      alert(e?.message || "Network error while generating WhatsApp QR code.");
     } finally {
       setWaLoading(false);
     }
