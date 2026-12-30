@@ -91,9 +91,26 @@ export async function POST(req: Request) {
       plan = "founder";
     }
 
+    // If verifying a phone number from inside Control Room for an existing workspace, link it
+    const isPhoneIdentifier = !cleanIdentifier.includes("@") && cleanDigits.length >= 7;
+    if (isPhoneIdentifier && body?.workspaceSlug && typeof body.workspaceSlug === "string") {
+      const targetSlug = body.workspaceSlug.trim();
+      if (targetSlug && (targetSlug !== "femi-adeleke" || isFemi)) {
+        await sql`
+          UPDATE workspaces
+          SET owner_phone = ${cleanDigits}
+          WHERE slug = ${targetSlug}
+        `;
+        workspaceSlug = targetSlug;
+      }
+    }
+
     // Set signed HTTP-only auth session cookie
     await setAuthSession({
-      phone: matchedRecord.phone || (cleanIdentifier.includes("@") ? undefined : cleanIdentifier),
+      phone: matchedRecord.phone || (isPhoneIdentifier ? cleanDigits : undefined),
+      email:
+        matchedRecord.email ||
+        (cleanIdentifier.includes("@") ? cleanLowerIdentifier : undefined),
       workspaceSlug: workspaceSlug || undefined,
       ownerName,
       plan,
