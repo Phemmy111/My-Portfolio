@@ -156,23 +156,41 @@ export async function POST(
     }
 
     // PLAN A: QR Code flow
-    // 1. Create or ensure instance exists
-    await createEvolutionInstance(instanceName);
+    // 1. Create or ensure instance exists (Evolution may return QR immediately on create)
+    const createRes = await createEvolutionInstance(instanceName).catch(() => null);
+    let qrcode: string | null =
+      createRes?.qrcode?.base64 || createRes?.base64 || null;
+    let pairingCode: string | null =
+      createRes?.qrcode?.pairingCode || createRes?.pairingCode || null;
 
     // 2. Set webhook for this instance
-    await setEvolutionInstanceWebhook(instanceName, webhookUrl);
+    await setEvolutionInstanceWebhook(instanceName, webhookUrl).catch(() => {});
     setEvolutionInstanceSettings(instanceName).catch(() => {});
 
-    // 3. Fetch QR code
-    const qrData = await getEvolutionInstanceQR(instanceName);
+    // 3. Fetch QR code (with one short retry while Evolution finishes booting the instance)
+    if (!qrcode) {
+      const qrData = await getEvolutionInstanceQR(instanceName).catch(() => null);
+      qrcode = qrData?.base64 || qrData?.qrcode?.base64 || null;
+      pairingCode = pairingCode || qrData?.pairingCode || null;
+    }
+    if (!qrcode) {
+      await new Promise((resolve) => setTimeout(resolve, 1500));
+      const retryData = await getEvolutionInstanceQR(instanceName).catch(() => null);
+      qrcode = retryData?.base64 || retryData?.qrcode?.base64 || null;
+      pairingCode = pairingCode || retryData?.pairingCode || null;
+    }
 
     await dbUpdateWorkspaceWhatsAppStatus(ws.id, instanceName, "connecting");
 
     return NextResponse.json({
-      success: true,
+      success: Boolean(qrcode || pairingCode),
       instanceName,
-      qrcode: qrData?.base64 || qrData?.qrcode?.base64 || null,
-      pairingCode: qrData?.pairingCode || null,
+      qrcode,
+      pairingCode,
+      error:
+        !qrcode && !pairingCode
+          ? "WhatsApp gateway did not return a QR code yet. Please try again in a few seconds."
+          : undefined,
     });
   } catch (error: any) {
     return NextResponse.json(
