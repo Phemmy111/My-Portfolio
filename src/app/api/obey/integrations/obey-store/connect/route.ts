@@ -81,11 +81,14 @@ export async function POST(req: NextRequest) {
     ].filter(Boolean);
 
     if (workspace?.id && summaryLines.length > 0) {
-      await dbCreateWorkspaceRule(
-        workspace.id,
-        "obey_store_context",
-        summaryLines.join("\n")
-      ).catch((err) => {
+      await dbCreateWorkspaceRule({
+        workspace_id: workspace.id,
+        trigger_type: "ai_intent",
+        trigger_keywords: ["obey_store_context", "products", "price", "catalog", "delivery", "order"],
+        response_text: summaryLines.join("\n"),
+        action: "reply_only",
+        priority: 10,
+      }).catch((err) => {
         console.warn("Could not save obey_store_context rule:", err);
       });
     }
