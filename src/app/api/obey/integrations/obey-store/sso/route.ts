@@ -42,6 +42,7 @@ export async function GET(req: NextRequest) {
       phone: payload.phone || workspace?.owner_phone || undefined,
       ownerName: payload.ownerName || workspace?.owner_name || undefined,
       plan: workspace?.plan || "trial",
+      storeAdminUrl: payload.storeAdminUrl || undefined,
       createdAt: Date.now(),
     });
 

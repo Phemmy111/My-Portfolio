@@ -13,6 +13,7 @@ export interface AuthSessionData {
   workspaceSlug?: string;
   ownerName?: string;
   plan?: string;
+  storeAdminUrl?: string;
   createdAt: number;
 }
 

@@ -24,6 +24,7 @@ function createSsoToken(payload: {
   email?: string;
   phone?: string;
   ownerName?: string;
+  storeAdminUrl?: string;
   exp: number;
 }): string {
   const secret = getIntegrationSecret();
@@ -116,11 +117,16 @@ export async function POST(req: NextRequest) {
       process.env.NEXT_PUBLIC_APP_URL?.trim().replace(/\/+$/, "") ||
       req.nextUrl.origin;
 
+    const storeAdminUrl = store.url
+      ? `${String(store.url).replace(/\/+$/, "")}/admin`
+      : undefined;
+
     const ssoToken = createSsoToken({
       workspaceSlug: workspace?.slug || cleanSlug,
       email: ownerEmail,
       phone: ownerPhone !== "0000000000" ? ownerPhone : undefined,
       ownerName: String(store.name),
+      storeAdminUrl,
       exp: Date.now() + 60 * 60 * 1000, // 1 hour
     });
 
