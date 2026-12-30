@@ -1,16 +1,35 @@
+import crypto from "crypto";
 import { NextRequest, NextResponse } from "next/server";
 import {
   dbCreateWorkspace,
   dbCreateWorkspaceRule,
   dbGetWorkspaceBySlug,
 } from "@/lib/db";
+import { createEvolutionInstance } from "@/lib/whatsapp-gateway";
+
+function getIntegrationSecret(): string {
+  return process.env.OBEY_INTEGRATION_SECRET?.trim() || "";
+}
 
 function verifyIntegrationSecret(req: NextRequest): boolean {
-  const configured = process.env.OBEY_INTEGRATION_SECRET?.trim();
+  const configured = getIntegrationSecret();
   if (!configured) return false;
   const authHeader = req.headers.get("authorization") || "";
   const token = authHeader.startsWith("Bearer ") ? authHeader.slice(7).trim() : "";
   return token.length > 0 && token === configured;
+}
+
+function createSsoToken(payload: {
+  workspaceSlug: string;
+  email?: string;
+  phone?: string;
+  ownerName?: string;
+  exp: number;
+}): string {
+  const secret = getIntegrationSecret();
+  const data = Buffer.from(JSON.stringify(payload)).toString("base64url");
+  const sig = crypto.createHmac("sha256", secret).update(data).digest("base64url");
+  return `${data}.${sig}`;
 }
 
 export async function POST(req: NextRequest) {
@@ -28,31 +47,31 @@ export async function POST(req: NextRequest) {
       );
     }
 
-    const cleanSlug = String(store.slug).toLowerCase().trim();
+    const cleanSlug = String(store.slug)
+      .toLowerCase()
+      .replace(/[^a-z0-9_-]/g, "-")
+      .replace(/-+/g, "-")
+      .trim();
     const products: any[] = Array.isArray(body?.products) ? body.products : [];
     const categories: any[] = Array.isArray(body?.categories) ? body.categories : [];
-    const agentName = String(body?.agentName || `${store.name} Assistant`).trim();
-    const welcomeMessage = String(
-      body?.welcomeMessage || `Hi! I'm the ${store.name} assistant. How can I help you today?`
-    ).trim();
+    const ownerPhone = String(store.whatsappNumber || "").replace(/[^0-9]/g, "") || "0000000000";
+    const ownerEmail = store.email ? String(store.email).trim() : undefined;
 
     let workspace = await dbGetWorkspaceBySlug(cleanSlug);
     if (!workspace) {
       workspace = await dbCreateWorkspace({
+        name: String(store.name),
         slug: cleanSlug,
-        business_name: String(store.name),
         owner_name: String(store.name),
-        owner_email: store.email || undefined,
-        owner_phone: store.whatsappNumber || undefined,
-        assistant_name: agentName,
-        greeting_message: welcomeMessage,
-        website_url: store.url || undefined,
-        business_description:
-          store.tagline || `Official online store for ${store.name}.`,
-      } as any);
+        owner_phone: ownerPhone,
+        owner_email: ownerEmail,
+        plan: "trial",
+      });
+
+      // Pre-provision Evolution WhatsApp instance so QR/pairing works immediately in Control Room
+      createEvolutionInstance(`obey-${cleanSlug}`).catch(() => {});
     }
 
-    // Build a concise knowledge rule so the agent immediately knows the store catalog & policies
     const summaryLines = [
       `STORE: ${store.name} (${store.url || cleanSlug})`,
       store.tagline ? `TAGLINE: ${store.tagline}` : null,
@@ -97,10 +116,23 @@ export async function POST(req: NextRequest) {
       process.env.NEXT_PUBLIC_APP_URL?.trim().replace(/\/+$/, "") ||
       req.nextUrl.origin;
 
+    const ssoToken = createSsoToken({
+      workspaceSlug: workspace?.slug || cleanSlug,
+      email: ownerEmail,
+      phone: ownerPhone !== "0000000000" ? ownerPhone : undefined,
+      ownerName: String(store.name),
+      exp: Date.now() + 60 * 60 * 1000, // 1 hour
+    });
+
+    const controlRoomUrl = `${baseUrl}/api/obey/integrations/obey-store/sso?token=${encodeURIComponent(
+      ssoToken
+    )}`;
+
     return NextResponse.json({
       workspaceSlug: workspace?.slug || cleanSlug,
       workspaceId: workspace?.id || `store_${cleanSlug}`,
-      chatWidgetUrl: `${baseUrl}/workspace/${workspace?.slug || cleanSlug}`,
+      chatWidgetUrl: controlRoomUrl,
+      controlRoomUrl,
       syncedProducts: products.length,
       syncedCategories: categories.length,
     });
