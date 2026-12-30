@@ -6,6 +6,7 @@ import {
 } from "@/lib/db";
 import {
   createEvolutionInstance,
+  deleteEvolutionInstance,
   getEvolutionInstanceQR,
   getEvolutionConnectionState,
   setEvolutionInstanceWebhook,
@@ -174,6 +175,27 @@ export async function POST(
       qrcode = qrData?.base64 || qrData?.qrcode?.base64 || null;
       pairingCode = pairingCode || qrData?.pairingCode || null;
     }
+
+    // 4. If instance already existed in a stuck/empty state (403 "already in use" + count: 0), recreate it
+    const alreadyInUse =
+      createRes?.status === 403 ||
+      /already in use/i.test(JSON.stringify(createRes || ""));
+    if (!qrcode && alreadyInUse && !isMainObey) {
+      await deleteEvolutionInstance(instanceName).catch(() => {});
+      await new Promise((resolve) => setTimeout(resolve, 600));
+      const recreated = await createEvolutionInstance(instanceName).catch(() => null);
+      qrcode = recreated?.qrcode?.base64 || recreated?.base64 || null;
+      pairingCode =
+        pairingCode || recreated?.qrcode?.pairingCode || recreated?.pairingCode || null;
+      await setEvolutionInstanceWebhook(instanceName, webhookUrl).catch(() => {});
+      setEvolutionInstanceSettings(instanceName).catch(() => {});
+      if (!qrcode) {
+        qrData = await getEvolutionInstanceQR(instanceName).catch(() => null);
+        qrcode = qrData?.base64 || qrData?.qrcode?.base64 || null;
+        pairingCode = pairingCode || qrData?.pairingCode || null;
+      }
+    }
+
     if (!qrcode) {
       await new Promise((resolve) => setTimeout(resolve, 1500));
       qrData = await getEvolutionInstanceQR(instanceName).catch(() => null);
