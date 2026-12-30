@@ -177,19 +177,22 @@ export async function POST(
     }
 
     // 4. If instance already existed in a stuck/empty state (403 "already in use" + count: 0), recreate it
+    let recreated: any = null;
     const alreadyInUse =
       createRes?.status === 403 ||
       /already in use/i.test(JSON.stringify(createRes || ""));
     if (!qrcode && alreadyInUse && !isMainObey) {
+      await logoutEvolutionInstance(instanceName).catch(() => {});
       await deleteEvolutionInstance(instanceName).catch(() => {});
-      await new Promise((resolve) => setTimeout(resolve, 600));
-      const recreated = await createEvolutionInstance(instanceName).catch(() => null);
+      await new Promise((resolve) => setTimeout(resolve, 1500));
+      recreated = await createEvolutionInstance(instanceName).catch(() => null);
       qrcode = recreated?.qrcode?.base64 || recreated?.base64 || null;
       pairingCode =
         pairingCode || recreated?.qrcode?.pairingCode || recreated?.pairingCode || null;
       await setEvolutionInstanceWebhook(instanceName, webhookUrl).catch(() => {});
       setEvolutionInstanceSettings(instanceName).catch(() => {});
       if (!qrcode) {
+        await new Promise((resolve) => setTimeout(resolve, 1200));
         qrData = await getEvolutionInstanceQR(instanceName).catch(() => null);
         qrcode = qrData?.base64 || qrData?.qrcode?.base64 || null;
         pairingCode = pairingCode || qrData?.pairingCode || null;
@@ -207,7 +210,7 @@ export async function POST(
 
     const debugSummary =
       !qrcode && !pairingCode
-        ? ` [instance=${instanceName} create=${JSON.stringify(createRes)?.slice(0, 120)} connect=${JSON.stringify(qrData)?.slice(0, 120)}]`
+        ? ` [instance=${instanceName} create=${JSON.stringify(createRes)?.slice(0, 120)} recreate=${JSON.stringify(recreated)?.slice(0, 120)} connect=${JSON.stringify(qrData)?.slice(0, 120)}]`
         : "";
 
     return NextResponse.json({
